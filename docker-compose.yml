@@ -5,14 +5,14 @@ x-database-url: &database-url postgresql://${POSTGRES_USER:-vibrance}:${POSTGRES
 
 services:
   db:
-    image: postgres:17-alpine
+    image: postgres:18-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-vibrance}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-vibrance}
       POSTGRES_DB: ${POSTGRES_DB:-vibrance}
     volumes:
-      - db-data:/var/lib/postgresql/data
+      - db-data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
