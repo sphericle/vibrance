@@ -1,0 +1,15 @@
+node_modules
+dist
+.commandkit
+generated
+compiled-commandkit.config.mjs
+.git
+.gitignore
+**/*.env*
+!**/*.env.example*
+**/*.log
+**/.DS_Store
+Dockerfile
+docker-compose.yml
+.dockerignore
+README.md
