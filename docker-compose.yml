@@ -1,0 +1,50 @@
+# Values below are read from .env in this folder (see .env.example).
+# DATABASE_URL in .env is ignored here: the containers talk to the `db` service.
+
+x-database-url: &database-url postgresql://${POSTGRES_USER:-vibrance}:${POSTGRES_PASSWORD:-vibrance}@db:5432/${POSTGRES_DB:-vibrance}
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-vibrance}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-vibrance}
+      POSTGRES_DB: ${POSTGRES_DB:-vibrance}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # One-shot job: applies Prisma migrations, then exits.
+  migrate:
+    build:
+      context: .
+      target: build
+    command: ["pnpm", "exec", "prisma", "migrate", "deploy"]
+    environment:
+      DATABASE_URL: *database-url
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  bot:
+    build:
+      context: .
+      target: runtime
+    restart: unless-stopped
+    environment:
+      DISCORD_TOKEN: ${DISCORD_TOKEN:?DISCORD_TOKEN must be set in .env}
+      DATABASE_URL: *database-url
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  db-data:
