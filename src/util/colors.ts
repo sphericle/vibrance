@@ -1,27 +1,16 @@
-import { resolveColor as djsResolve, Constants } from "discord.js";
+import { Constants, type RoleColors } from "discord.js";
 
-export const resolveColor = (color: string): number | null => {
-  if (!color.trim() || color.trim() === "") return null; // Default to null if empty
+const { Primary, Secondary, Tertiary } = Constants.HolographicStyle;
 
-  const noHash = color.startsWith("#") ? color.slice(1) : color;
-  if (noHash.length !== 6) return null; // Default to null if this isn't a hex code
-
-  return djsResolve(parseInt(noHash, 16));
+export const HOLOGRAPHIC_COLORS: RoleColors = {
+  primaryColor: Primary,
+  secondaryColor: Secondary,
+  tertiaryColor: Tertiary,
 };
 
-export const getRoleColorsObj = (
-  color1: number | null,
-  color2: number | undefined,
-  holographic: boolean,
-) => {
-  return holographic
-    ? {
-        primaryColor: Constants.HolographicStyle.Primary,
-        secondaryColor: Constants.HolographicStyle.Secondary,
-        tertiaryColor: Constants.HolographicStyle.Tertiary,
-      }
-    : {
-        primaryColor: color1!,
-        secondaryColor: color2 ?? undefined,
-      };
-};
+// Only holographic roles can have a tertiary color
+export const isHolographic = (colors: RoleColors) =>
+  colors.tertiaryColor !== null;
+
+// Discord treats a role color of 0 as "no color", so use the closest visible black
+export const toRoleColor = (color: number) => color || 0x000001;

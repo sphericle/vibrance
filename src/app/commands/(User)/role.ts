@@ -1,14 +1,14 @@
 import { errorEmbed, successEmbed } from "@/util/embeds";
 import { getGuild } from "@/util/guild";
 import { getMemberCustomRoles } from "@/util/member";
-import { resolveColor, getRoleColorsObj } from "@/util/colors";
+import { parseColorModal, promptRoleColors } from "@/util/colorModal";
 import { type ChatInputCommand, type CommandData } from "commandkit";
 import {
   ApplicationCommandOptionType,
-  Constants,
   DiscordAPIError,
   Guild,
   GuildMember,
+  type InteractionEditReplyOptions,
   MessageFlags,
 } from "discord.js";
 
@@ -20,25 +20,6 @@ export const command: CommandData = {
       type: ApplicationCommandOptionType.Subcommand,
       name: "create",
       description: "Create a new custom role.",
-      options: [
-        {
-          name: "color1",
-          type: ApplicationCommandOptionType.String,
-          description: "The first color for the role (hex code or color name).",
-          required: true,
-        },
-        {
-          name: "color2",
-          type: ApplicationCommandOptionType.String,
-          description:
-            "The second color for the role (hex code or color name).",
-        },
-        {
-          name: "holographic",
-          type: ApplicationCommandOptionType.Boolean,
-          description: "Whether the role should have the holographic effect.",
-        },
-      ],
     },
     {
       type: ApplicationCommandOptionType.Subcommand,
@@ -57,47 +38,34 @@ export const command: CommandData = {
       type: ApplicationCommandOptionType.Subcommand,
       name: "edit",
       description: "Edit your existing custom role.",
-      options: [
-        {
-          name: "color1",
-          type: ApplicationCommandOptionType.String,
-          description: "The first color for the role (hex code or color name).",
-        },
-        {
-          name: "color2",
-          type: ApplicationCommandOptionType.String,
-          description:
-            "The second color for the role (hex code or color name).",
-        },
-        {
-          name: "remove_gradient",
-          type: ApplicationCommandOptionType.Boolean,
-          description: "Whether to remove the gradient from the role.",
-        },
-        {
-          name: "holographic",
-          type: ApplicationCommandOptionType.Boolean,
-          description: "Whether the role should have the holographic effect.",
-        },
-      ],
     },
   ],
 };
 
 export const chatInput: ChatInputCommand = async ({ interaction }) => {
-  await interaction.deferReply();
+  const subcommand = interaction.options.getSubcommand();
+  // Create and edit open a modal, which has to be the first response
+  if (subcommand === "copy") await interaction.deferReply();
+  const respond = (
+    options: Pick<InteractionEditReplyOptions, "components"> & {
+      flags: [MessageFlags.IsComponentsV2];
+    },
+  ) =>
+    interaction.deferred
+      ? interaction.editReply(options)
+      : interaction.reply(options);
+
   if (!interaction.guild) {
-    return await interaction.editReply({
+    return await respond({
       components: [
         errorEmbed(":x: This command can only be used in a server."),
       ],
       flags: [MessageFlags.IsComponentsV2],
     });
   }
-  const subcommand = interaction.options.getSubcommand();
   const { prisma } = await import("@/lib/prisma");
   if (!(interaction.member instanceof GuildMember)) {
-    return await interaction.editReply({
+    return await respond({
       flags: [MessageFlags.IsComponentsV2],
       components: [errorEmbed(":x: Invalid guild")],
     });
@@ -105,7 +73,7 @@ export const chatInput: ChatInputCommand = async ({ interaction }) => {
 
   const dbGuild = await getGuild(interaction.guild.id, prisma);
   if (!dbGuild.colorsEnabled) {
-    return await interaction.editReply({
+    return await respond({
       flags: [MessageFlags.IsComponentsV2],
       components: [errorEmbed(":x: Role colors are disabled in this server")],
     });
@@ -116,60 +84,46 @@ export const chatInput: ChatInputCommand = async ({ interaction }) => {
     !interaction.member.permissions.has("ManageGuild") &&
     !interaction.member.roles.cache.has(dbGuild.requiredRoleToEdit)
   ) {
-    return await interaction.editReply({
+    return await respond({
       flags: [MessageFlags.IsComponentsV2],
       components: [errorEmbed(":x: You do not have permission to edit roles.")],
     });
   }
 
   if (subcommand === "create") {
-    if (
-      (
-        await getMemberCustomRoles(
-          interaction.guild as unknown as Guild,
-          interaction.user.id,
-          prisma,
-        )
-      ).length >= 1
-    ) {
-      return await interaction.editReply({
+    const { guild, user } = interaction;
+    const hasCustomRole = async () =>
+      (await getMemberCustomRoles(guild as unknown as Guild, user.id, prisma))
+        .length >= 1;
+
+    if (await hasCustomRole()) {
+      return await respond({
         components: [errorEmbed(":x: You already have a custom role.")],
         flags: [MessageFlags.IsComponentsV2],
       });
     }
 
-    const color1 = interaction.options.getString("color1", true);
-    const color2 = interaction.options.getString("color2");
-    const holographic = interaction.options.getBoolean("holographic") ?? false;
+    const submission = await promptRoleColors(interaction, {
+      title: "Create your role",
+      enhanced: guild.features.includes("ENHANCED_ROLE_COLORS"),
+    });
+    if (!submission) return;
+    await submission.deferReply();
 
-    if (
-      (!!color2 || !!holographic) &&
-      !interaction.guild.features.includes("ENHANCED_ROLE_COLORS")
-    ) {
-      return await interaction.editReply({
-        flags: [MessageFlags.IsComponentsV2],
-        components: [
-          errorEmbed(`:x: This server does not have gradient roles enabled.`),
-        ],
-      });
-    }
-    const colorResolved1 = resolveColor(color1);
-    if (!colorResolved1 && !holographic) {
-      return await interaction.editReply({
-        components: [errorEmbed(`Invalid color: ${color1}`)],
+    const colors = parseColorModal(submission.fields);
+    if (!colors) {
+      return await submission.editReply({
+        components: [errorEmbed(":x: Pick a color or choose holographic.")],
         flags: [MessageFlags.IsComponentsV2],
       });
     }
 
-    let colorResolved2: number | null | undefined = undefined;
-    if (color2) {
-      colorResolved2 = resolveColor(color2);
-      if (colorResolved2 === null) {
-        return await interaction.editReply({
-          components: [errorEmbed(`Invalid color: ${color2}`)],
-          flags: [MessageFlags.IsComponentsV2],
-        });
-      }
+    // They could have made a role while the modal was open
+    if (await hasCustomRole()) {
+      return await submission.editReply({
+        components: [errorEmbed(":x: You already have a custom role.")],
+        flags: [MessageFlags.IsComponentsV2],
+      });
     }
 
     const position =
@@ -182,7 +136,11 @@ export const chatInput: ChatInputCommand = async ({ interaction }) => {
       .create({
         name: interaction.user.username,
         position,
-        colors: getRoleColorsObj(colorResolved1, colorResolved2, holographic),
+        colors: {
+          primaryColor: colors.primaryColor,
+          secondaryColor: colors.secondaryColor ?? undefined,
+          tertiaryColor: colors.tertiaryColor ?? undefined,
+        },
         reason: `Custom role created by ${interaction.user.username} (${interaction.user.id})`,
       })
       .catch((e) => {
@@ -193,7 +151,7 @@ export const chatInput: ChatInputCommand = async ({ interaction }) => {
       });
 
     if (!role || role instanceof DiscordAPIError) {
-      return await interaction.editReply({
+      return await submission.editReply({
         flags: [MessageFlags.IsComponentsV2],
         components: [
           errorEmbed(
@@ -212,7 +170,7 @@ export const chatInput: ChatInputCommand = async ({ interaction }) => {
       },
     });
 
-    return await interaction.editReply({
+    return await submission.editReply({
       flags: [MessageFlags.IsComponentsV2],
       components: [successEmbed(":white_check_mark: Role created!")],
     });
@@ -293,85 +251,58 @@ export const chatInput: ChatInputCommand = async ({ interaction }) => {
       components: [successEmbed(":white_check_mark: Role created!")],
     });
   } else if (subcommand === "edit") {
-    const roles = await getMemberCustomRoles(
-      interaction.guild as unknown as Guild,
-      interaction.member.id,
-      prisma,
-    );
-    if (roles.length === 0 || !roles[0]) {
-      return await interaction.editReply({
-        flags: [MessageFlags.IsComponentsV2],
-        components: [errorEmbed(":x: You do not have any custom roles!")],
-      });
-    }
-    const dbRole = roles[0];
-    if (dbRole.locked) {
-      return await interaction.editReply({
-        flags: [MessageFlags.IsComponentsV2],
-        components: [
-          errorEmbed(":x: This role is locked and cannot be edited."),
-        ],
-      });
-    }
+    const { guild, member } = interaction;
+    const findEditableRole = async () => {
+      const [dbRole] = await getMemberCustomRoles(
+        guild as unknown as Guild,
+        member.id,
+        prisma,
+      );
+      if (!dbRole) return ":x: You do not have any custom roles!";
+      if (dbRole.locked) return ":x: This role is locked and cannot be edited.";
 
-    const role = interaction.guild.roles.cache.get(dbRole.id);
-    if (!role) {
-      return await interaction.editReply({
+      const role = guild.roles.cache.get(dbRole.id);
+      if (!role) return ":x: Could not find your custom role!";
+      if (!role.editable) return ":x: Role is not editable";
+      return role;
+    };
+
+    const current = await findEditableRole();
+    if (typeof current === "string") {
+      return await respond({
         flags: [MessageFlags.IsComponentsV2],
-        components: [errorEmbed(":x: Could not find your custom role!")],
+        components: [errorEmbed(current)],
       });
     }
 
-    const color1 = interaction.options.getString("color1");
-    const color2 = interaction.options.getString("color2");
-    const disableGradient =
-      interaction.options.getBoolean("remove_gradient") ?? false;
-    const holographic = interaction.options.getBoolean("holographic");
-
-    if (
-      (!!color2 || !!holographic) &&
-      !interaction.guild.features.includes("ENHANCED_ROLE_COLORS")
-    ) {
-      return await interaction.editReply({
-        flags: [MessageFlags.IsComponentsV2],
-        components: [
-          errorEmbed(`:x: This server does not have gradient roles enabled.`),
-        ],
-      });
-    }
-
-    if (!role.editable) {
-      return await interaction.editReply({
-        flags: [MessageFlags.IsComponentsV2],
-        components: [errorEmbed(":x: Role is not editable")],
-      });
-    }
-
-    const resolvedColor1 = color1 ? resolveColor(color1) : null;
-    const resolvedColor2 = color2 ? resolveColor(color2) : null;
-
-    await role.edit({
-      colors: disableGradient
-        ? {
-            primaryColor: resolvedColor1 ?? role.colors.primaryColor,
-            secondaryColor: undefined,
-            tertiaryColor: undefined,
-          }
-        : holographic
-          ? {
-              primaryColor: Constants.HolographicStyle.Primary,
-              secondaryColor: Constants.HolographicStyle.Secondary,
-              tertiaryColor: Constants.HolographicStyle.Tertiary,
-            }
-          : {
-              primaryColor: resolvedColor1 ?? role.colors.primaryColor,
-              secondaryColor:
-                resolvedColor2 ?? role.colors.secondaryColor ?? undefined,
-              tertiaryColor: undefined,
-            },
+    const submission = await promptRoleColors(interaction, {
+      title: "Edit your role",
+      enhanced: guild.features.includes("ENHANCED_ROLE_COLORS"),
+      current: current.colors,
     });
+    if (!submission) return;
+    await submission.deferReply();
 
-    return await interaction.editReply({
+    const colors = parseColorModal(submission.fields);
+    if (!colors) {
+      return await submission.editReply({
+        flags: [MessageFlags.IsComponentsV2],
+        components: [errorEmbed(":x: Pick a color or choose holographic.")],
+      });
+    }
+
+    // The role could have been locked or deleted while the modal was open
+    const role = await findEditableRole();
+    if (typeof role === "string") {
+      return await submission.editReply({
+        flags: [MessageFlags.IsComponentsV2],
+        components: [errorEmbed(role)],
+      });
+    }
+
+    await role.edit({ colors });
+
+    return await submission.editReply({
       flags: [MessageFlags.IsComponentsV2],
       components: [successEmbed(":white_check_mark: Edited role!")],
     });
