@@ -1,6 +1,7 @@
 import { errorEmbed, successEmbed } from "@/util/embeds";
 import { getGuild } from "@/util/guild";
 import { getMemberCustomRoles } from "@/util/member";
+import { formatRoleColors } from "@/util/colors";
 import { parseColorModal, promptRoleColors } from "@/util/colorModal";
 import { type ChatInputCommand, type CommandData } from "commandkit";
 import {
@@ -39,13 +40,20 @@ export const command: CommandData = {
       name: "edit",
       description: "Edit your existing custom role.",
     },
+    {
+      type: ApplicationCommandOptionType.Subcommand,
+      name: "hex",
+      description: "Show the hex codes of your custom role's colors.",
+    },
   ],
 };
 
 export const chatInput: ChatInputCommand = async ({ interaction }) => {
   const subcommand = interaction.options.getSubcommand();
   // Create and edit open a modal, which has to be the first response
-  if (subcommand === "copy") await interaction.deferReply();
+  if (subcommand === "copy" || subcommand === "hex") {
+    await interaction.deferReply();
+  }
   const respond = (
     options: Pick<InteractionEditReplyOptions, "components"> & {
       flags: [MessageFlags.IsComponentsV2];
@@ -68,6 +76,32 @@ export const chatInput: ChatInputCommand = async ({ interaction }) => {
     return await respond({
       flags: [MessageFlags.IsComponentsV2],
       components: [errorEmbed(":x: Invalid guild")],
+    });
+  }
+
+  // Only reads the role, so it skips the checks for editing below
+  if (subcommand === "hex") {
+    const [dbRole] = await getMemberCustomRoles(
+      interaction.guild as unknown as Guild,
+      interaction.user.id,
+      prisma,
+    );
+    const role = dbRole && interaction.guild.roles.cache.get(dbRole.id);
+    if (!role) {
+      return await respond({
+        flags: [MessageFlags.IsComponentsV2],
+        components: [errorEmbed(":x: You do not have any custom roles!")],
+      });
+    }
+
+    const hexCodes = formatRoleColors(role.colors);
+    return await respond({
+      flags: [MessageFlags.IsComponentsV2],
+      components: [
+        hexCodes
+          ? successEmbed(hexCodes, "Your role's colors")
+          : errorEmbed(":x: Your custom role doesn't have a color."),
+      ],
     });
   }
 
