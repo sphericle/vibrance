@@ -1,75 +1,13 @@
 import { errorEmbed, successEmbed } from "@/util/embeds";
-import { type ChatInputCommand, type CommandData } from "commandkit";
+import { type ChatInputCommand } from "commandkit";
 import {
-  ApplicationCommandOptionType,
   GuildMember,
   MessageFlags,
-  PermissionFlagsBits,
-  PermissionsBitField,
 } from "discord.js";
 
 import { getGuild } from "@/util/guild";
 
-export const command: CommandData = {
-  name: "staff",
-  description: "Manage your roles.",
-  default_member_permissions: String(
-    new PermissionsBitField([
-      PermissionFlagsBits.ManageRoles,
-      PermissionFlagsBits.ManageGuild,
-    ]).freeze().bitfield,
-  ),
-  options: [
-    {
-      type: ApplicationCommandOptionType.Subcommand,
-      name: "edit",
-      description: "Edit a role as a staff member",
-      options: [
-        {
-          name: "role",
-          type: ApplicationCommandOptionType.Role,
-          description: "The role to edit",
-          required: true,
-        },
-        {
-          name: "locked",
-          type: ApplicationCommandOptionType.Boolean,
-          description:
-            "Whether this role should be unable to be edited by its members.",
-        },
-      ],
-    },
-    {
-      type: ApplicationCommandOptionType.Subcommand,
-      name: "config",
-      description: "Change server settings",
-      options: [
-        {
-          name: "colors_enabled",
-          type: ApplicationCommandOptionType.Boolean,
-          description: "Enable/disable editing role colors",
-        },
-        {
-          name: "role_below_colors",
-          type: ApplicationCommandOptionType.Role,
-          description: "The role all color roles will be created above",
-        },
-        {
-          name: "required_role",
-          type: ApplicationCommandOptionType.Role,
-          description:
-            "The role required to use staff commands (defaults to none)",
-        },
-        {
-          name: "remove_required_role",
-          type: ApplicationCommandOptionType.Boolean,
-          description: "Remove the role required to use staff commands",
-        }
-      ],
-    },
-  ],
-};
-
+// Shared by every subcommand in this folder. CommandKit ignores files starting with "_".
 export const chatInput: ChatInputCommand = async ({ interaction }) => {
   await interaction.deferReply();
   if (!interaction.guild) {

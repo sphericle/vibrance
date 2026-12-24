@@ -3,9 +3,8 @@ import { getGuild } from "@/util/guild";
 import { getMemberCustomRoles } from "@/util/member";
 import { formatRoleColors } from "@/util/colors";
 import { parseColorModal, promptRoleColors } from "@/util/colorModal";
-import { type ChatInputCommand, type CommandData } from "commandkit";
+import { type ChatInputCommand } from "commandkit";
 import {
-  ApplicationCommandOptionType,
   DiscordAPIError,
   Guild,
   GuildMember,
@@ -13,41 +12,7 @@ import {
   MessageFlags,
 } from "discord.js";
 
-export const command: CommandData = {
-  name: "role",
-  description: "Manage your roles.",
-  options: [
-    {
-      type: ApplicationCommandOptionType.Subcommand,
-      name: "create",
-      description: "Create a new custom role.",
-    },
-    {
-      type: ApplicationCommandOptionType.Subcommand,
-      name: "copy",
-      description: "Create a new role with an existing role's colors",
-      options: [
-        {
-          name: "role",
-          type: ApplicationCommandOptionType.Role,
-          description: "The role to copy colors from.",
-          required: true,
-        },
-      ],
-    },
-    {
-      type: ApplicationCommandOptionType.Subcommand,
-      name: "edit",
-      description: "Edit your existing custom role.",
-    },
-    {
-      type: ApplicationCommandOptionType.Subcommand,
-      name: "hex",
-      description: "Show the hex codes of your custom role's colors.",
-    },
-  ],
-};
-
+// Shared by every subcommand in this folder. CommandKit ignores files starting with "_".
 export const chatInput: ChatInputCommand = async ({ interaction }) => {
   const subcommand = interaction.options.getSubcommand();
   // Create and edit open a modal, which has to be the first response
